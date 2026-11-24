@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { SesiFisikLari, SiswaLPK } from '../types/student';
-import { Activity, Gauge, Timer, Search, Edit3, HeartPulse, UserCheck, Archive, X } from 'lucide-react';
+import { Activity, Gauge, Timer, Search, Edit3, HeartPulse, UserCheck, Archive } from 'lucide-react';
 import { getKelaminStyle, isSiswaAktifPenilaian } from '../utils/gradeHelpers';
 
 import { UserRole } from '../types/auth';
@@ -24,16 +24,6 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
   const [editingStudent, setEditingStudent] = useState<SiswaLPK | null>(null);
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`);
-
-  // Modal tes lari dapat ditutup dengan tombol Escape; listener hanya aktif saat modal terbuka.
-  useEffect(() => {
-    if (!editingStudent) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setEditingStudent(null);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingStudent]);
 
   // 4 Weeks form state
   const [sessions, setSessions] = useState<SesiFisikLari[]>([
@@ -346,21 +336,11 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
 
       {/* Modal Input Tes Fisik Lari */}
       {editingStudent && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
-          role="presentation"
-          onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingStudent(null); }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="running-modal-title"
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92dvh] overflow-y-auto"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 bg-emerald-50/50 flex items-center justify-between">
               <div>
-                <h3 id="running-modal-title" className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <Activity className="w-4 h-4 text-emerald-600" />
                   {'Input Penilaian Fisik Lari · ' + selectedMonth + ' (4 Sesi Sebulan)'}
                 </h3>
@@ -369,12 +349,10 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
                 </p>
               </div>
               <button
-                type="button"
-                aria-label="Tutup form tes fisik lari"
                 onClick={() => setEditingStudent(null)}
-                className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-emerald-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="text-slate-400 hover:text-slate-700 text-lg leading-none p-1"
               >
-                <X className="h-5 w-5" />
+                ✕
               </button>
             </div>
 

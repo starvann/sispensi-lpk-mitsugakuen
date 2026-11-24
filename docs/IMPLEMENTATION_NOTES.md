@@ -50,11 +50,3 @@ Auth Supabase, pemuatan profil/role, backup JSON, pemindaian dan migrasi data in
 10. Sensei tidak dapat memindahkan baris nilai ke siswa/jenis/periode/hari/percobaan lain melalui update API; trigger PostgreSQL menolak perubahan identitas slot. Ini melengkapi RLS yang membatasi role dan periode.
 11. Kunci NIS dibuat case-insensitive (`upper(btrim(nis))`) agar `mgb-...` dan `MGB-...` tidak dapat menjadi dua siswa berbeda.
 12. Modul Tes Lari menampilkan dan mengedit satu bulan yang dipilih; empat slot mingguan per bulan disimpan terpisah dan riwayat bulan sebelumnya dipertahankan.
-
-## Revisi UI Penilaian dan Tes Fisik (24 November 2026)
-- Modal input tes fisik lari dapat ditutup melalui tombol X, tombol Batal, klik backdrop, atau tombol Escape. Konten modal dibatasi tinggi layar dan dapat di-scroll pada layar kecil.
-- Input nilai Ujikom, Shiken, Kanji, dan Kotoba kini memakai draft state lokal agar input terkontrol tetap dapat diketik; penyimpanan tetap dilakukan saat input kehilangan fokus melalui PostgREST Supabase.
-- Filter kelas Penilaian tetap menggunakan nama kelas dari relasi `siswa.kelas`, dengan urutan kronologis bulan Indonesia (Januari–Desember) dan tahun, bukan urutan alfabet.
-- Tidak ada perubahan schema database atau SQL Supabase pada revisi ini.
-- Tes TypeScript: `npm run lint` lulus.
-- Build Vite belum dapat diverifikasi di lingkungan Linux ini karena ZIP membawa `node_modules` dari platform berbeda dan binding native Rolldown Linux tidak tersedia. Jalankan `npm install` pada komputer pengembang sebelum `npm run build`.

@@ -1,8 +1,0 @@
-{
-  "name": "SUSPENSI LPK MITSU GAKUEN",
-  "description": "Aplikasi manajemen penilaian, kedisiplinan, tes fisik, JFT, job matching, dan analitik interaktif siswa LPK.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
