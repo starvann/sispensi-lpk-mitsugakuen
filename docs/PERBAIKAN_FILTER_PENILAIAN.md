@@ -1,19 +1,16 @@
-# Perbaikan Filter Penilaian
-
-Tanggal: 25 November 2026
+# Perbaikan filter kelompok Penilaian
 
 ## Perubahan
-- Halaman Penilaian mengambil siswa dengan status `Aktif` dari `public.siswa`.
-- Daftar pilihan kelas dibentuk hanya dari siswa aktif yang memiliki relasi kelas (`kelas.nama`).
-- Filter kelas membatasi tabel Penilaian ke siswa aktif pada kelas yang dipilih; opsi `Semua kelas` menampilkan seluruh siswa aktif.
-- Daftar kelas diurutkan secara natural (mendukung nama kelas dengan angka).
-- Kolom `Catatan` pada tabel Ujikom dihapus.
-- Tidak ada perubahan pada fitur Fisik Lari, skema database, maupun SQL Supabase.
+- Filter Penilaian sekarang menggunakan `public.siswa.kelompok_impor`, kolom metadata bulan-tahun masuk LPK yang juga tersedia pada rancangan schema.
+- Contoh opsi: Juni 2026, Agustus 2026, dan seterusnya, mengikuti nilai yang benar-benar ada pada siswa aktif.
+- Query siswa membatasi `status=eq.Aktif`; daftar opsi dan tabel juga difilter dari siswa aktif.
+- Pengurutan opsi menggunakan urutan tahun lalu bulan (Januari–Desember).
+- Kolom Catatan pada tabel Ujikom dihilangkan.
+- Tidak ada perubahan fitur Fisik Lari, SQL, maupun schema database.
+
+## Catatan penting
+`kelompok_impor` adalah kelompok bulan-tahun berdasarkan `tanggal_masuk`, bukan kelas resmi pada tabel `kelas`. Karena pilihan yang diminta adalah bulan masuk seperti Juni dan Agustus, filter ini sengaja menggunakan `kelompok_impor` dan bukan `kelas.nama`.
 
 ## Pengujian
 - `npm run lint` (`tsc --noEmit`): lulus.
-- `npm run build`: belum dapat diverifikasi pada lingkungan ini karena paket native optional Rolldown untuk Linux tidak tersedia pada `node_modules` yang dibawa ZIP. Jalankan `npm install` pada komputer lokal, lalu `npm run build`.
-
-## Catatan data
-- Filter menggunakan `siswa.status = 'Aktif'` sesuai constraint status pada schema SQL proyek.
-- Siswa tanpa `kelas_id` tetap termasuk dalam jumlah seluruh siswa aktif pada opsi `Semua kelas`, tetapi tidak masuk ke pilihan kelas tertentu.
+- `npm run build`: belum berhasil diverifikasi pada lingkungan ini karena optional native binding Rolldown untuk Linux tidak tersedia pada `node_modules` yang disertakan ZIP. Pada komputer pengembang, jalankan `npm install` lalu `npm run build`.

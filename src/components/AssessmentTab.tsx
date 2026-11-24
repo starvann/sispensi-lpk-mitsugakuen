@@ -5,7 +5,7 @@ import { UserRole } from '../types/auth';
 
 type Category = 'ujikom' | 'shiken' | 'kanji' | 'kotoba';
 type Period = { id: string; label: string; status: 'berjalan' | 'selesai'; urutan: number };
-type Student = { id: string; nis: string; nama: string; status: string; kelas_id: string | null; kelas?: { nama: string } | null };
+type Student = { id: string; nis: string; nama: string; status: string; kelas_id: string | null; kelompok_impor: string | null; kelas?: { nama: string } | null };
 type BabGrade = { id: string; siswa_id: string; kategori: 'shiken' | 'kanji' | 'kotoba'; periode_id: string; bab: number; nilai: number | null };
 type ExamType = { id: string; kategori: string; kode: string; label: string; urutan: number; bab_awal: number | null; bab_akhir: number | null; max_remedial: number };
 type ExamGrade = { id: string; siswa_id: string; jenis_id: string; periode_id: string; percobaan: number; nilai: number | null };
@@ -43,7 +43,7 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
     try {
       const [p, s, jt] = await Promise.all([
         rest<Period[]>('periode_penilaian', 'select=id,label,status,urutan&order=urutan.desc,label.desc'),
-        rest<Student[]>('siswa', 'select=id,nis,nama,status,kelas_id,kelas:kelas(nama)&status=eq.Aktif&order=nama.asc'),
+        rest<Student[]>('siswa', 'select=id,nis,nama,status,kelas_id,kelompok_impor,kelas:kelas(nama)&status=eq.Aktif&order=nama.asc'),
         rest<ExamType[]>('jenis_ujian', 'select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial&aktif=eq.true&order=urutan.asc'),
       ]);
       setPeriods(p || []); setStudents(s || []); setExamTypes(jt || []);
@@ -78,15 +78,24 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
 
   const activePeriod = periods.find(p => p.id === periodId);
   const editable = userRole === 'admin' || activePeriod?.status === 'berjalan';
-  // Pilihan kelas hanya berasal dari siswa aktif yang memang tampil pada Penilaian.
-  const activeStudents = useMemo(() => students.filter(s =>
-    (s.status || '').trim().toLocaleLowerCase('id-ID') === 'aktif'
-  ), [students]);
+  // Sama seperti pengelompokan bulan di Siswa & Kelas: gunakan kelompok_impor
+  // (contoh: Juni 2026, Agustus 2026), bukan nama kelas resmi dari relasi kelas.
+  const activeStudents = useMemo(() => students.filter(s => s.status === 'Aktif'), [students]);
   const classes = useMemo(() => Array.from(new Set(
-    activeStudents.map(s => s.kelas?.nama?.trim()).filter((x): x is string => Boolean(x))
-  )).sort((a, b) => a.localeCompare(b, 'id', { numeric: true })), [activeStudents]);
+    activeStudents.map(s => s.kelompok_impor?.trim()).filter((x): x is string => Boolean(x))
+  )).sort((a, b) => {
+    const monthOrder = ['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'];
+    const parse = (value: string) => {
+      const match = value.toLocaleLowerCase('id-ID').match(/^(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\s+(\d{4})$/);
+      return match ? { month: monthOrder.indexOf(match[1]), year: Number(match[2]) } : null;
+    };
+    const aa = parse(a); const bb = parse(b);
+    if (aa && bb) return aa.year - bb.year || aa.month - bb.month;
+    if (aa) return -1; if (bb) return 1;
+    return a.localeCompare(b, 'id', { numeric: true });
+  }), [activeStudents]);
   const visibleStudents = useMemo(() => activeStudents.filter(s =>
-    (classFilter === 'Semua' || s.kelas?.nama?.trim() === classFilter) &&
+    (classFilter === 'Semua' || s.kelompok_impor?.trim() === classFilter) &&
     (`${s.nama} ${s.nis}`.toLocaleLowerCase('id-ID').includes(search.trim().toLocaleLowerCase('id-ID')))
   ), [activeStudents, classFilter, search]);
   const babMap = useMemo(() => new Map(babGrades.map(g => [`${g.siswa_id}|${g.kategori}|${g.bab}`, g])), [babGrades]);
@@ -160,7 +169,7 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
         {userRole === 'admin' && <><label className="text-xs font-semibold text-slate-600">Periode baru<input className="mt-1 block rounded-lg border p-2" placeholder="Contoh: November 2026" value={newPeriod} onChange={e => setNewPeriod(e.target.value)}/></label><button onClick={() => void createPeriod()} className="rounded-lg bg-blue-600 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"><Plus className="w-4 h-4"/> Buat periode</button>{activePeriod && <button onClick={() => void togglePeriod()} className="rounded-lg border px-3 py-2 text-xs font-bold">{activePeriod.status === 'berjalan' ? 'Kunci periode' : 'Buka periode'}</button>}</>}
       </div>
       <p className="text-xs text-slate-500">{categoryInfo.desc} {activePeriod ? `Periode ${activePeriod.label} — ${activePeriod.status}.` : 'Buat atau pilih periode untuk mulai.'}</p>
-      <div className="flex flex-wrap gap-3 items-center"><label className="relative"><Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400"/><input className="pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="Cari nama / NIS" value={search} onChange={e => setSearch(e.target.value)}/></label><label className="text-xs font-semibold text-slate-600">Kelas<select aria-label="Filter kelas penilaian" className="ml-2 border rounded-lg px-3 py-2 text-sm font-normal" value={classFilter} onChange={e => setClassFilter(e.target.value)}><option value="Semua">Semua kelas</option>{classes.map(c => <option key={c} value={c}>{c}</option>)}</select></label><span className="text-xs text-slate-500">{visibleStudents.length} siswa aktif</span></div>
+      <div className="flex flex-wrap gap-3 items-center"><label className="relative"><Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400"/><input className="pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="Cari nama / NIS" value={search} onChange={e => setSearch(e.target.value)}/></label><select aria-label="Filter kelompok masuk" title="Kelompok bulan masuk" className="border rounded-lg px-3 py-2 text-sm" value={classFilter} onChange={e => setClassFilter(e.target.value)}><option value="Semua">Semua kelas</option>{classes.map(c => <option key={c} value={c}>{c}</option>)}</select><span className="text-xs text-slate-500">{visibleStudents.length} siswa aktif</span></div>
     </section>
     {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0"/>{error}</div>}
     {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 flex gap-2"><Check className="w-4 h-4 shrink-0"/>{notice}</div>}
