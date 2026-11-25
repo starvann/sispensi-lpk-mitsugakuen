@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SesiFisikLari, SiswaLPK } from '../types/student';
-import { Activity, Gauge, Timer, Search, Edit3, HeartPulse, UserCheck, Archive } from 'lucide-react';
+import { Activity, Gauge, Timer, Search, Edit3, HeartPulse, UserCheck, Archive, X } from 'lucide-react';
 import { getKelaminStyle, isSiswaAktifPenilaian } from '../utils/gradeHelpers';
 
 import { UserRole } from '../types/auth';
@@ -24,6 +24,14 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
   const [editingStudent, setEditingStudent] = useState<SiswaLPK | null>(null);
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`);
+
+  // Escape selalu menutup modal ketika layar kecil membuat tombol keluar sulit dijangkau.
+  useEffect(() => {
+    if (!editingStudent) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setEditingStudent(null); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingStudent]);
 
   // 4 Weeks form state
   const [sessions, setSessions] = useState<SesiFisikLari[]>([
@@ -336,11 +344,20 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
 
       {/* Modal Input Tes Fisik Lari */}
       {editingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 bg-emerald-50/50 flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-3 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingStudent(null); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="running-modal-title"
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[96dvh] flex flex-col overflow-hidden"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 bg-emerald-50/50 flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <h3 id="running-modal-title" className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
                   <Activity className="w-4 h-4 text-emerald-600" />
                   {'Input Penilaian Fisik Lari · ' + selectedMonth + ' (4 Sesi Sebulan)'}
                 </h3>
@@ -349,19 +366,21 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
                 </p>
               </div>
               <button
+                type="button"
+                aria-label="Tutup input tes fisik lari"
                 onClick={() => setEditingStudent(null)}
-                className="text-slate-400 hover:text-slate-700 text-lg leading-none p-1"
+                className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-emerald-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveRunning} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveRunning} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-6 space-y-4 text-xs">
               <div className="space-y-3">
                 {sessions.map((sess, idx) => (
                   <div
                     key={sess.minggu}
-                    className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2"
+                    className="p-2.5 sm:p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -448,7 +467,7 @@ export const PhysicalFitnessTab: React.FC<PhysicalFitnessTabProps> = ({
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="sticky bottom-0 pt-3 pb-1 border-t border-slate-100 bg-white flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingStudent(null)}

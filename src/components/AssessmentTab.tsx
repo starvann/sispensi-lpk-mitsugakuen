@@ -5,7 +5,7 @@ import { UserRole } from '../types/auth';
 
 type Category = 'ujikom' | 'shiken' | 'kanji' | 'kotoba';
 type Period = { id: string; label: string; status: 'berjalan' | 'selesai'; urutan: number };
-type Student = { id: string; nis: string; nama: string; status: string; kelas_id: string | null; kelompok_impor: string | null; kelas?: { nama: string } | null };
+type Student = { id: string; nis: string; nama: string; status: string; kelas_id: string | null; kelas?: { nama: string } | null };
 type BabGrade = { id: string; siswa_id: string; kategori: 'shiken' | 'kanji' | 'kotoba'; periode_id: string; bab: number; nilai: number | null };
 type ExamType = { id: string; kategori: string; kode: string; label: string; urutan: number; bab_awal: number | null; bab_akhir: number | null; max_remedial: number };
 type ExamGrade = { id: string; siswa_id: string; jenis_id: string; periode_id: string; percobaan: number; nilai: number | null };
@@ -34,6 +34,8 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
   const [classFilter, setClassFilter] = useState('Semua');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
+  // Draft state diperlukan agar input terkontrol dapat menerima ketikan sebelum blur/simpan.
+  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [newPeriod, setNewPeriod] = useState('');
@@ -43,7 +45,7 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
     try {
       const [p, s, jt] = await Promise.all([
         rest<Period[]>('periode_penilaian', 'select=id,label,status,urutan&order=urutan.desc,label.desc'),
-        rest<Student[]>('siswa', 'select=id,nis,nama,status,kelas_id,kelompok_impor,kelas:kelas(nama)&status=eq.Aktif&order=nama.asc'),
+        rest<Student[]>('siswa', 'select=id,nis,nama,status,kelas_id,kelas:kelas(nama)&order=nama.asc'),
         rest<ExamType[]>('jenis_ujian', 'select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial&aktif=eq.true&order=urutan.asc'),
       ]);
       setPeriods(p || []); setStudents(s || []); setExamTypes(jt || []);
@@ -78,26 +80,11 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
 
   const activePeriod = periods.find(p => p.id === periodId);
   const editable = userRole === 'admin' || activePeriod?.status === 'berjalan';
-  // Sama seperti pengelompokan bulan di Siswa & Kelas: gunakan kelompok_impor
-  // (contoh: Juni 2026, Agustus 2026), bukan nama kelas resmi dari relasi kelas.
-  const activeStudents = useMemo(() => students.filter(s => s.status === 'Aktif'), [students]);
-  const classes = useMemo(() => Array.from(new Set(
-    activeStudents.map(s => s.kelompok_impor?.trim()).filter((x): x is string => Boolean(x))
-  )).sort((a, b) => {
-    const monthOrder = ['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'];
-    const parse = (value: string) => {
-      const match = value.toLocaleLowerCase('id-ID').match(/^(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\s+(\d{4})$/);
-      return match ? { month: monthOrder.indexOf(match[1]), year: Number(match[2]) } : null;
-    };
-    const aa = parse(a); const bb = parse(b);
-    if (aa && bb) return aa.year - bb.year || aa.month - bb.month;
-    if (aa) return -1; if (bb) return 1;
-    return a.localeCompare(b, 'id', { numeric: true });
-  }), [activeStudents]);
-  const visibleStudents = useMemo(() => activeStudents.filter(s =>
-    (classFilter === 'Semua' || s.kelompok_impor?.trim() === classFilter) &&
-    (`${s.nama} ${s.nis}`.toLocaleLowerCase('id-ID').includes(search.trim().toLocaleLowerCase('id-ID')))
-  ), [activeStudents, classFilter, search]);
+  const classes = useMemo(() => Array.from(new Set(students.map(s => s.kelas?.nama).filter((x): x is string => Boolean(x)))).sort(), [students]);
+  const visibleStudents = useMemo(() => students.filter(s =>
+    (s.status === 'Aktif') && (classFilter === 'Semua' || s.kelas?.nama === classFilter) &&
+    (`${s.nama} ${s.nis}`.toLowerCase().includes(search.toLowerCase()))
+  ), [students, classFilter, search]);
   const babMap = useMemo(() => new Map(babGrades.map(g => [`${g.siswa_id}|${g.kategori}|${g.bab}`, g])), [babGrades]);
   const examMap = useMemo(() => new Map(examGrades.map(g => [`${g.siswa_id}|${g.jenis_id}|${g.percobaan}`, g])), [examGrades]);
 
@@ -169,13 +156,13 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({ userRole }) =>
         {userRole === 'admin' && <><label className="text-xs font-semibold text-slate-600">Periode baru<input className="mt-1 block rounded-lg border p-2" placeholder="Contoh: November 2026" value={newPeriod} onChange={e => setNewPeriod(e.target.value)}/></label><button onClick={() => void createPeriod()} className="rounded-lg bg-blue-600 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"><Plus className="w-4 h-4"/> Buat periode</button>{activePeriod && <button onClick={() => void togglePeriod()} className="rounded-lg border px-3 py-2 text-xs font-bold">{activePeriod.status === 'berjalan' ? 'Kunci periode' : 'Buka periode'}</button>}</>}
       </div>
       <p className="text-xs text-slate-500">{categoryInfo.desc} {activePeriod ? `Periode ${activePeriod.label} — ${activePeriod.status}.` : 'Buat atau pilih periode untuk mulai.'}</p>
-      <div className="flex flex-wrap gap-3 items-center"><label className="relative"><Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400"/><input className="pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="Cari nama / NIS" value={search} onChange={e => setSearch(e.target.value)}/></label><select aria-label="Filter kelompok masuk" title="Kelompok bulan masuk" className="border rounded-lg px-3 py-2 text-sm" value={classFilter} onChange={e => setClassFilter(e.target.value)}><option value="Semua">Semua kelas</option>{classes.map(c => <option key={c} value={c}>{c}</option>)}</select><span className="text-xs text-slate-500">{visibleStudents.length} siswa aktif</span></div>
+      <div className="flex flex-wrap gap-3 items-center"><label className="relative"><Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400"/><input className="pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="Cari nama / NIS" value={search} onChange={e => setSearch(e.target.value)}/></label><select className="border rounded-lg px-3 py-2 text-sm" value={classFilter} onChange={e => setClassFilter(e.target.value)}><option>Semua</option>{classes.map(c => <option key={c}>{c}</option>)}</select><span className="text-xs text-slate-500">{visibleStudents.length} siswa aktif</span></div>
     </section>
     {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0"/>{error}</div>}
     {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 flex gap-2"><Check className="w-4 h-4 shrink-0"/>{notice}</div>}
     {!periodId && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Belum ada periode penilaian. Admin perlu membuat periode terlebih dahulu.</div>}
     {loading ? <div className="p-8 text-center text-slate-500"><Loader2 className="inline w-5 h-5 animate-spin"/> Memuat data…</div> : periodId && <>
-      {category === 'ujikom' ? <div className="space-y-4">{ujikomTypes.map(exam => <div key={exam.id} className="rounded-2xl border bg-white overflow-hidden"><div className="p-3 bg-slate-50 border-b font-bold text-sm">{exam.label} {exam.bab_awal && exam.bab_akhir ? `(Bab ${exam.bab_awal}–${exam.bab_akhir})` : ''}</div><div className="overflow-x-auto"><table className="min-w-full text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3 text-left">Nama siswa</th><th className="p-3">Nilai ujian</th><th className="p-3">Remedial 1</th><th className="p-3">Remedial 2</th></tr></thead><tbody>{visibleStudents.map(student => { const values = [0,1,2].map(a => examMap.get(`${student.id}|${exam.id}|${a}`)?.nilai ?? null); return <tr key={student.id} className="border-t"><td className="p-3 font-semibold whitespace-nowrap">{student.nama}<div className="text-slate-400 font-normal">{student.nis}</div></td>{values.map((v,i) => <td key={i} className="p-2"><input aria-label={`${student.nama} ${exam.label} percobaan ${i}`} disabled={!editable} type="number" min="0" step="0.01" value={v ?? ''} onBlur={e => void saveExam(student,exam,i,e.target.value)} className="w-20 rounded border px-2 py-1 text-center disabled:bg-slate-100"/></td>)}</tr>; })}</tbody></table></div></div>)}</div> : <div className="rounded-2xl border bg-white overflow-hidden"><div className="p-3 border-b bg-slate-50 text-xs text-slate-600">Masukkan nilai per bab. Kosongkan input untuk mengosongkan nilai. Rata-rata dihitung dari bab yang sudah terisi; nilai kosong tidak dihitung.</div><div className="overflow-auto max-h-[70vh]"><table className="text-xs border-collapse min-w-max"><thead className="sticky top-0 z-10 bg-slate-100"><tr><th className="sticky left-0 z-20 bg-slate-100 p-2 text-left min-w-48">Nama siswa</th>{Array.from({length:50},(_,i)=><th key={i} className="p-2 min-w-16 text-center">Bab {i+1}</th>)}<th className="sticky right-0 bg-blue-50 p-2 min-w-24">Rata-rata</th></tr></thead><tbody>{visibleStudents.map(student => { const values = Array.from({length:50},(_,i)=>babMap.get(`${student.id}|${category}|${i+1}`)?.nilai ?? null); return <tr key={student.id} className="border-t hover:bg-slate-50"><td className="sticky left-0 bg-white p-2 font-semibold border-r">{student.nama}<div className="text-slate-400 font-normal">{student.nis}</div></td>{values.map((v,i)=>{const key=`${student.id}|${category}|${i+1}`;return <td key={i} className="p-1"><input aria-label={`${student.nama} ${category} Bab ${i+1}`} disabled={!editable} type="number" min="0" step="0.01" value={v ?? ''} onBlur={e=>void saveBab(student,i+1,e.target.value)} className="w-14 rounded border px-1 py-1 text-center disabled:bg-slate-100"/>{saving===key&&<Loader2 className="w-3 h-3 animate-spin mx-auto"/>}</td>;})}<td className="sticky right-0 bg-blue-50 p-2 text-center font-bold">{fmt(average(values))}</td></tr>;})}</tbody></table></div></div>}
+      {category === 'ujikom' ? <div className="space-y-4">{ujikomTypes.map(exam => <div key={exam.id} className="rounded-2xl border bg-white overflow-hidden"><div className="p-3 bg-slate-50 border-b font-bold text-sm">{exam.label} {exam.bab_awal && exam.bab_akhir ? `(Bab ${exam.bab_awal}–${exam.bab_akhir})` : ''}</div><div className="overflow-x-auto"><table className="min-w-full text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3 text-left">Nama siswa</th><th className="p-3">Nilai ujian</th><th className="p-3">Remedial 1</th><th className="p-3">Remedial 2</th></tr></thead><tbody>{visibleStudents.map(student => { const values = [0,1,2].map(a => examMap.get(`${student.id}|${exam.id}|${a}`)?.nilai ?? null); return <tr key={student.id} className="border-t"><td className="p-3 font-semibold whitespace-nowrap">{student.nama}<div className="text-slate-400 font-normal">{student.nis}</div></td>{values.map((v,i) => <td key={i} className="p-2"><input aria-label={`${student.nama} ${exam.label} percobaan ${i}`} disabled={!editable || saving === `${student.id}|${exam.id}|${i}`} type="number" inputMode="decimal" min="0" step="any" value={draftValues[`${periodId}|${student.id}|${exam.id}|${i}`] ?? (v ?? '')} onChange={e => setDraftValues(prev => ({ ...prev, [`${periodId}|${student.id}|${exam.id}|${i}`]: e.target.value }))} onBlur={e => void saveExam(student,exam,i,e.currentTarget.value)} className="w-20 rounded border px-2 py-1 text-center disabled:bg-slate-100"/></td>)}</tr>; })}</tbody></table></div></div>)}</div> : <div className="rounded-2xl border bg-white overflow-hidden"><div className="p-3 border-b bg-slate-50 text-xs text-slate-600">Masukkan nilai per bab. Kosongkan input untuk mengosongkan nilai. Rata-rata dihitung dari bab yang sudah terisi; nilai kosong tidak dihitung.</div><div className="overflow-auto max-h-[70vh]"><table className="text-xs border-collapse min-w-max"><thead className="sticky top-0 z-10 bg-slate-100"><tr><th className="sticky left-0 z-20 bg-slate-100 p-2 text-left min-w-48">Nama siswa</th>{Array.from({length:50},(_,i)=><th key={i} className="p-2 min-w-16 text-center">Bab {i+1}</th>)}<th className="sticky right-0 bg-blue-50 p-2 min-w-24">Rata-rata</th></tr></thead><tbody>{visibleStudents.map(student => { const values = Array.from({length:50},(_,i)=>babMap.get(`${student.id}|${category}|${i+1}`)?.nilai ?? null); return <tr key={student.id} className="border-t hover:bg-slate-50"><td className="sticky left-0 bg-white p-2 font-semibold border-r">{student.nama}<div className="text-slate-400 font-normal">{student.nis}</div></td>{values.map((v,i)=>{const key=`${student.id}|${category}|${i+1}`;return <td key={i} className="p-1"><input aria-label={`${student.nama} ${category} Bab ${i+1}`} disabled={!editable || saving===key} type="number" inputMode="decimal" min="0" step="any" value={draftValues[`${periodId}|${key}`] ?? (v ?? '')} onChange={e=>setDraftValues(prev=>({...prev,[`${periodId}|${key}`]:e.target.value}))} onBlur={e=>void saveBab(student,i+1,e.currentTarget.value)} className="w-16 rounded border px-1 py-1 text-center disabled:bg-slate-100"/>{saving===key&&<Loader2 className="w-3 h-3 animate-spin mx-auto"/>}</td>;})}<td className="sticky right-0 bg-blue-50 p-2 text-center font-bold">{fmt(average(values))}</td></tr>;})}</tbody></table></div></div>}
     </>}
     <p className="text-[11px] text-slate-500">Rumus rata-rata Ujikom dan skala nilai belum ditetapkan. Tidak ada batas maksimum nilai yang dipaksakan selama skala belum ditentukan.</p>
   </div>;
