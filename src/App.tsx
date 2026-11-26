@@ -29,7 +29,7 @@ import { StudentDetailModal } from './components/StudentDetailModal';
 import { StudentFormModal } from './components/StudentFormModal';
 import { StudentDrilldownModal } from './components/StudentDrilldownModal';
 import { SupabaseLoginScreen } from './components/SupabaseLoginScreen';
-import { getSession, currentProfile, signOut, supabaseConfigured, loadBranding, saveBranding } from './utils/supabase';
+import { getSession, currentProfile, signOut, supabaseConfigured, loadBranding, saveBranding, rest, rpc } from './utils/supabase';
 import { exportLocalBackup } from './utils/backup';
 import { LocalMigrationModal } from './components/LocalMigrationModal';
 import { PinSettingsModal } from './components/PinSettingsModal';
@@ -104,19 +104,66 @@ export default function App() {
   };
 
   // Handler: Tambah / Edit Siswa
-  const handleSaveStudent = (savedStudent: SiswaLPK) => {
-    setStudents((prev) => {
-      const idx = prev.findIndex((s) => s.id === savedStudent.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = savedStudent;
-        return updated;
-      }
-      return [...prev, savedStudent];
+  const handleSaveStudent = async (savedStudent: SiswaLPK): Promise<void> => {
+    if (!supabaseConfigured || !getSession()) {
+      throw new Error('Sesi Supabase tidak ditemukan. Silakan masuk kembali sebelum menyimpan data siswa.');
+    }
+
+    // Simpan melalui RPC resmi agar validasi NIS, aturan RLS, dan trigger database tetap berlaku.
+    await rpc<{ siswa_baru: number; siswa_diperbarui: number }>('impor_siswa', {
+      p_rows: [{
+        nis: savedStudent.nim,
+        nama: savedStudent.nama,
+        jenis_kelamin: savedStudent.kelamin,
+        ttl: savedStudent.ttl || null,
+        alamat: savedStudent.alamat || null,
+        sekolah_asal: savedStudent.sekolahAsal && savedStudent.sekolahAsal !== '-' ? savedStudent.sekolahAsal : null,
+        nomor_telepon: savedStudent.nomorTelepon || null,
+        tanggal_masuk: savedStudent.tanggalDaftar || null,
+        tanggal_lulus_job: savedStudent.tanggalLulusJob || null,
+        status: savedStudent.status,
+        status_keberadaan: savedStudent.statusKeberadaan || null,
+        kode_lpk: savedStudent.kodeLpk || null,
+        angkatan: savedStudent.angkatan || null,
+        no_urut: savedStudent.noUrut || null,
+        dok_pas_foto: savedStudent.dokumen?.pasFoto || savedStudent.fotoUrl || null,
+        dok_ktp: savedStudent.dokumen?.ktp || null,
+        dok_akta: savedStudent.dokumen?.akta || null,
+        dok_ijazah: savedStudent.dokumen?.ijazah || null,
+        dok_surat_izin_ortu: savedStudent.dokumen?.suratIzinOrtu || null,
+        dok_mcu1: savedStudent.dokumen?.mcu1 || null,
+        catatan: savedStudent.catatan || null,
+        job_jenis: savedStudent.job?.jenisPekerjaan || null,
+        job_status: savedStudent.job?.status || null,
+      }],
+      p_buat_kelas: false,
+      p_timpa_kelas: false,
     });
 
-    if (selectedStudent && selectedStudent.id === savedStudent.id) {
-      setSelectedStudent(savedStudent);
+    // RPC lama belum menulis sekolah_asal; simpan kolom tersebut melalui REST setelah induk terverifikasi.
+    const rows = await rest<Array<{ id: string }>>(
+      'siswa',
+      `select=id&nis=eq.${encodeURIComponent(savedStudent.nim)}&limit=1`,
+    );
+    if (!rows[0]?.id) throw new Error('Data belum ditemukan setelah disimpan ke Supabase. Coba periksa NIS dan ulangi.');
+    await rest('siswa', `id=eq.${encodeURIComponent(rows[0].id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ sekolah_asal: savedStudent.sekolahAsal && savedStudent.sekolahAsal !== '-' ? savedStudent.sekolahAsal : null }),
+    });
+
+    const persistedStudent = { ...savedStudent, id: rows[0].id };
+    setStudents((prev) => {
+      const idx = prev.findIndex((s) => s.id === savedStudent.id || s.nim.toUpperCase() === savedStudent.nim.toUpperCase());
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = persistedStudent;
+        return updated;
+      }
+      return [...prev, persistedStudent];
+    });
+    if (selectedStudent && (selectedStudent.id === savedStudent.id || selectedStudent.nim.toUpperCase() === savedStudent.nim.toUpperCase())) {
+      setSelectedStudent(persistedStudent);
     }
   };
 

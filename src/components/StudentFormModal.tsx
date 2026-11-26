@@ -14,7 +14,7 @@ import {
 interface StudentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (student: SiswaLPK) => void;
+  onSave: (student: SiswaLPK) => void | Promise<void>;
   studentToEdit?: SiswaLPK | null;
   /** Seluruh siswa: dipakai untuk saran No Urut berikutnya, daftar kelas/job, dan cek NIS ganda. */
   allStudents?: SiswaLPK[];
@@ -55,6 +55,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   const [catatan, setCatatan] = useState('');
   const [kelasManual, setKelasManual] = useState(false);
   const [statusManual, setStatusManual] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const kelasOptions = useMemo(
     () => Array.from(new Set(allStudents.map((s) => s.kelas).filter(Boolean))),
@@ -67,6 +69,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setSaveError('');
+    setSaving(false);
     if (studentToEdit) {
       const parsed = uraiNis(studentToEdit.nim);
       setNim(studentToEdit.nim);
@@ -153,9 +157,11 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
 
   const ubahDokumen = (key: keyof DokumenSiswa, v: string) => setDokumen((d) => ({ ...d, [key]: v }));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nama.trim() || !nim.trim() || !kelas.trim() || nimBentrok) return;
+    if (!nama.trim() || !nim.trim() || !kelas.trim() || nimBentrok || saving) return;
+    setSaving(true);
+    setSaveError('');
 
     const nimBersih = nim.trim().toUpperCase();
     const parsed = uraiNis(nimBersih);
@@ -192,8 +198,14 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
         status: tanggalLulusJob && base.job.status === 'Belum Ikut' ? 'Lolos Job' : base.job.status,
       },
     };
-    onSave(saved);
-    onClose();
+    try {
+      await onSave(saved);
+      onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Gagal menyimpan data siswa ke database.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -488,20 +500,28 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
             <textarea rows={2} value={catatan} onChange={(e) => setCatatan(e.target.value)} className={inputCls} />
           </section>
 
+          {saveError && (
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
           <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              disabled={saving}
+              className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 rounded-xl transition-colors"
             >
               Batal
             </button>
             <button
               type="submit"
-              disabled={nimBentrok}
+              disabled={nimBentrok || saving}
               className="px-6 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-xl transition-colors shadow-xs"
             >
-              {studentToEdit ? 'Simpan Perubahan' : 'Tambah Siswa'}
+              {saving ? 'Menyimpan...' : studentToEdit ? 'Simpan Perubahan' : 'Tambah Siswa'}
             </button>
           </div>
         </form>
