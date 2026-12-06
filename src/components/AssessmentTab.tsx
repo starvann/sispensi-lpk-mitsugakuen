@@ -64,7 +64,7 @@ const categories: { id: Category; label: string; desc: string }[] = [
   {
     id: "shiken",
     label: "Shiken",
-    desc: "10 kali Shiken, masing-masing mencakup 5 bab (Bab 1–5 sampai Bab 46–50). Tanpa remedial.",
+    desc: "Admin menambahkan setiap ujian Shiken beserta rentang babnya. Tanpa remedial.",
   },
   { id: "kanji", label: "Kanji", desc: "Nilai per Bab 1–50. Tanpa remedial." },
   {
@@ -105,6 +105,10 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newPeriod, setNewPeriod] = useState("");
+  const [newShikenLabel, setNewShikenLabel] = useState("");
+  const [newShikenStart, setNewShikenStart] = useState("1");
+  const [newShikenEnd, setNewShikenEnd] = useState("5");
+  const [creatingShiken, setCreatingShiken] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -395,6 +399,60 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
     }
   };
 
+  const createShiken = async () => {
+    if (userRole !== "admin") return;
+    const start = Number(newShikenStart);
+    const end = Number(newShikenEnd);
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 1 ||
+      end > 50 ||
+      end < start
+    ) {
+      setError(
+        "Rentang bab harus bilangan bulat 1–50 dan bab akhir tidak boleh lebih kecil dari bab awal.",
+      );
+      return;
+    }
+    const label = newShikenLabel.trim() || `Shiken ${shikenTypes.length + 1}`;
+    const kode = `shiken-${Date.now()}`;
+    setCreatingShiken(true);
+    setError("");
+    setNotice("");
+    try {
+      const rows = await rest<ExamType[]>(
+        "jenis_ujian",
+        "select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial",
+        {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            kategori: "shiken",
+            kode,
+            label,
+            urutan: shikenTypes.length + 1,
+            bab_awal: start,
+            bab_akhir: end,
+            max_remedial: 0,
+            status_spesifikasi: "ditetapkan_pengguna",
+            aktif: true,
+          }),
+        },
+      );
+      if (!rows?.[0]) throw new Error("Shiken tidak berhasil dibuat.");
+      setExamTypes((prev) => [...prev, rows[0]]);
+      setNewShikenLabel("");
+      setNewShikenStart(String(Math.min(50, end + 1)));
+      setNewShikenEnd(String(Math.min(50, end + 5)));
+      setNotice(`${label} (Bab ${start}–${end}) berhasil ditambahkan.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menambahkan Shiken.");
+    } finally {
+      setCreatingShiken(false);
+    }
+  };
+
   const togglePeriod = async () => {
     if (!activePeriod || userRole !== "admin") return;
     const status = activePeriod.status === "berjalan" ? "selesai" : "berjalan";
@@ -417,7 +475,11 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
   const ujikomTypes = examTypes.filter((x) => x.kategori === "ujikom");
   const shikenTypes = examTypes
     .filter((x) => x.kategori === "shiken")
-    .sort((a, b) => a.urutan - b.urutan);
+    .sort(
+      (a, b) =>
+        a.urutan - b.urutan ||
+        a.label.localeCompare(b.label, "id", { numeric: true }),
+    );
 
   return (
     <div className="space-y-4">
@@ -501,6 +563,58 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
             ? `Periode ${activePeriod.label} — ${activePeriod.status}.`
             : "Buat atau pilih periode untuk mulai."}
         </p>
+        {category === "shiken" && userRole === "admin" && (
+          <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 space-y-3">
+            <div className="text-sm font-bold text-slate-800">
+              Tambah Shiken
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-xs font-semibold text-slate-600">
+                Nama ujian
+                <input
+                  className="mt-1 block rounded-lg border bg-white p-2"
+                  placeholder={`Shiken ${shikenTypes.length + 1}`}
+                  value={newShikenLabel}
+                  onChange={(e) => setNewShikenLabel(e.target.value)}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Bab awal
+                <input
+                  className="mt-1 block w-24 rounded-lg border bg-white p-2"
+                  type="number"
+                  min="1"
+                  max="50"
+                  value={newShikenStart}
+                  onChange={(e) => setNewShikenStart(e.target.value)}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Bab akhir
+                <input
+                  className="mt-1 block w-24 rounded-lg border bg-white p-2"
+                  type="number"
+                  min="1"
+                  max="50"
+                  value={newShikenEnd}
+                  onChange={(e) => setNewShikenEnd(e.target.value)}
+                />
+              </label>
+              <button
+                disabled={creatingShiken}
+                onClick={() => void createShiken()}
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                {creatingShiken ? "Menambahkan…" : "Tambah Shiken"}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Rentang bab bebas sesuai ujian yang dilaksanakan, misalnya 1–5,
+              1–10, atau 1–6. Tidak harus berurutan atau berjarak lima bab.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-3 items-center">
           <label className="relative">
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
@@ -649,95 +763,102 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
             ) : category === "shiken" ? (
               <div className="rounded-2xl border bg-white overflow-hidden">
                 <div className="p-3 border-b bg-slate-50 text-xs text-slate-600">
-                  Setiap Shiken mencakup 5 bab. Masukkan satu nilai untuk
-                  masing-masing Shiken; rata-rata dihitung dari nilai yang sudah
-                  terisi.
+                  Setiap baris Shiken memiliki rentang bab sesuai ujian yang
+                  ditambahkan Admin. Satu nilai per ujian; rata-rata dihitung
+                  dari nilai yang sudah terisi.
                 </div>
-                <div className="overflow-auto max-h-[70vh]">
-                  <table className="text-xs border-collapse min-w-max">
-                    <thead className="sticky top-0 z-10 bg-slate-100">
-                      <tr>
-                        <th className="sticky left-0 z-20 bg-slate-100 p-2 text-left min-w-48">
-                          Nama siswa
-                        </th>
-                        {shikenTypes.map((exam) => (
-                          <th
-                            key={exam.id}
-                            className="p-2 min-w-24 text-center"
-                          >
-                            {exam.label}
-                            <div className="font-normal text-slate-500">
-                              Bab {exam.bab_awal}–{exam.bab_akhir}
-                            </div>
+                {shikenTypes.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    Belum ada Shiken. Admin dapat menambahkan ujian beserta
+                    rentang babnya di atas.
+                  </div>
+                ) : (
+                  <div className="overflow-auto max-h-[70vh]">
+                    <table className="text-xs border-collapse min-w-max">
+                      <thead className="sticky top-0 z-10 bg-slate-100">
+                        <tr>
+                          <th className="sticky left-0 z-20 bg-slate-100 p-2 text-left min-w-48">
+                            Nama siswa
                           </th>
-                        ))}
-                        <th className="sticky right-0 bg-blue-50 p-2 min-w-24">
-                          Rata-rata
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleStudents.map((student) => {
-                        const values = shikenTypes.map(
-                          (exam) =>
-                            examMap.get(`${student.id}|${exam.id}|0`)?.nilai ??
-                            null,
-                        );
-                        return (
-                          <tr
-                            key={student.id}
-                            className="border-t hover:bg-slate-50"
-                          >
-                            <td className="sticky left-0 bg-white p-2 font-semibold border-r">
-                              {student.nama}
-                              <div className="text-slate-400 font-normal">
-                                {student.nis}
+                          {shikenTypes.map((exam) => (
+                            <th
+                              key={exam.id}
+                              className="p-2 min-w-24 text-center"
+                            >
+                              {exam.label}
+                              <div className="font-normal text-slate-500">
+                                Bab {exam.bab_awal}–{exam.bab_akhir}
                               </div>
-                            </td>
-                            {shikenTypes.map((exam, index) => {
-                              const key = `${student.id}|${exam.id}|0`;
-                              const value = values[index];
-                              return (
-                                <td key={exam.id} className="p-1">
-                                  <input
-                                    aria-label={`${student.nama} ${exam.label}`}
-                                    disabled={!editable}
-                                    type="number"
-                                    inputMode="decimal"
-                                    min="0"
-                                    step="0.01"
-                                    value={draftValues[key] ?? value ?? ""}
-                                    onChange={(e) =>
-                                      setDraftValues((prev) => ({
-                                        ...prev,
-                                        [key]: e.target.value,
-                                      }))
-                                    }
-                                    onBlur={(e) =>
-                                      void saveExam(
-                                        student,
-                                        exam,
-                                        0,
-                                        e.currentTarget.value,
-                                      )
-                                    }
-                                    className="box-border h-9 w-20 appearance-auto rounded-md border border-slate-400 bg-white px-2 py-1 text-center text-sm font-semibold text-slate-900 shadow-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
-                                  {saving === key && (
-                                    <Loader2 className="w-3 h-3 animate-spin mx-auto" />
-                                  )}
-                                </td>
-                              );
-                            })}
-                            <td className="sticky right-0 bg-blue-50 p-2 text-center font-bold">
-                              {fmt(average(values))}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </th>
+                          ))}
+                          <th className="sticky right-0 bg-blue-50 p-2 min-w-24">
+                            Rata-rata
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleStudents.map((student) => {
+                          const values = shikenTypes.map(
+                            (exam) =>
+                              examMap.get(`${student.id}|${exam.id}|0`)
+                                ?.nilai ?? null,
+                          );
+                          return (
+                            <tr
+                              key={student.id}
+                              className="border-t hover:bg-slate-50"
+                            >
+                              <td className="sticky left-0 bg-white p-2 font-semibold border-r">
+                                {student.nama}
+                                <div className="text-slate-400 font-normal">
+                                  {student.nis}
+                                </div>
+                              </td>
+                              {shikenTypes.map((exam, index) => {
+                                const key = `${student.id}|${exam.id}|0`;
+                                const value = values[index];
+                                return (
+                                  <td key={exam.id} className="p-1">
+                                    <input
+                                      aria-label={`${student.nama} ${exam.label}`}
+                                      disabled={!editable}
+                                      type="number"
+                                      inputMode="decimal"
+                                      min="0"
+                                      step="0.01"
+                                      value={draftValues[key] ?? value ?? ""}
+                                      onChange={(e) =>
+                                        setDraftValues((prev) => ({
+                                          ...prev,
+                                          [key]: e.target.value,
+                                        }))
+                                      }
+                                      onBlur={(e) =>
+                                        void saveExam(
+                                          student,
+                                          exam,
+                                          0,
+                                          e.currentTarget.value,
+                                        )
+                                      }
+                                      className="box-border h-9 w-20 appearance-auto rounded-md border border-slate-400 bg-white px-2 py-1 text-center text-sm font-semibold text-slate-900 shadow-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                    {saving === key && (
+                                      <Loader2 className="w-3 h-3 animate-spin mx-auto" />
+                                    )}
+                                  </td>
+                                );
+                              })}
+                              <td className="sticky right-0 bg-blue-50 p-2 text-center font-bold">
+                                {fmt(average(values))}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="rounded-2xl border bg-white overflow-hidden">
