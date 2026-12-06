@@ -28,6 +28,7 @@ type Student = {
   kelas_id: string | null;
   kelas?: { nama: string } | null;
 };
+type ClassRow = { id: string; nama: string };
 type BabGrade = {
   id: string;
   siswa_id: string;
@@ -45,6 +46,7 @@ type ExamType = {
   bab_awal: number | null;
   bab_akhir: number | null;
   max_remedial: number;
+  kelas_id: string | null;
 };
 type ExamGrade = {
   id: string;
@@ -64,7 +66,7 @@ const categories: { id: Category; label: string; desc: string }[] = [
   {
     id: "shiken",
     label: "Shiken",
-    desc: "Admin menambahkan setiap ujian Shiken beserta rentang babnya. Tanpa remedial.",
+    desc: "Shiken dibuat terpisah untuk setiap kelas, dengan rentang bab yang dapat ditentukan Admin.",
   },
   { id: "kanji", label: "Kanji", desc: "Nilai per Bab 1–50. Tanpa remedial." },
   {
@@ -96,6 +98,12 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
   const [students, setStudents] = useState<Student[]>([]);
   const [babGrades, setBabGrades] = useState<BabGrade[]>([]);
   const [examTypes, setExamTypes] = useState<ExamType[]>([]);
+  const [classRows, setClassRows] = useState<ClassRow[]>([]);
+  const [shikenClassId, setShikenClassId] = useState("");
+  const [newShikenLabel, setNewShikenLabel] = useState("");
+  const [newShikenStart, setNewShikenStart] = useState("1");
+  const [newShikenEnd, setNewShikenEnd] = useState("5");
+  const [creatingShiken, setCreatingShiken] = useState(false);
   const [examGrades, setExamGrades] = useState<ExamGrade[]>([]);
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("Semua");
@@ -105,16 +113,12 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newPeriod, setNewPeriod] = useState("");
-  const [newShikenLabel, setNewShikenLabel] = useState("");
-  const [newShikenStart, setNewShikenStart] = useState("1");
-  const [newShikenEnd, setNewShikenEnd] = useState("5");
-  const [creatingShiken, setCreatingShiken] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [p, s, jt] = await Promise.all([
+      const [p, s, jt, kr] = await Promise.all([
         rest<Period[]>(
           "periode_penilaian",
           "select=id,label,status,urutan&order=urutan.desc,label.desc",
@@ -125,12 +129,19 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
         ),
         rest<ExamType[]>(
           "jenis_ujian",
-          "select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial&aktif=eq.true&order=urutan.asc",
+          "select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial,kelas_id&aktif=eq.true&order=urutan.asc",
         ),
+        rest<ClassRow[]>("kelas", "select=id,nama&order=nama.asc"),
       ]);
       setPeriods(p || []);
       setStudents(s || []);
       setExamTypes(jt || []);
+      setClassRows(kr || []);
+      setShikenClassId((current) =>
+        current && (kr || []).some((c) => c.id === current)
+          ? current
+          : (kr || [])[0]?.id || "",
+      );
       const nextPeriod =
         periodId && p.some((x) => x.id === periodId)
           ? periodId
@@ -399,60 +410,6 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
     }
   };
 
-  const createShiken = async () => {
-    if (userRole !== "admin") return;
-    const start = Number(newShikenStart);
-    const end = Number(newShikenEnd);
-    if (
-      !Number.isInteger(start) ||
-      !Number.isInteger(end) ||
-      start < 1 ||
-      end > 50 ||
-      end < start
-    ) {
-      setError(
-        "Rentang bab harus bilangan bulat 1–50 dan bab akhir tidak boleh lebih kecil dari bab awal.",
-      );
-      return;
-    }
-    const label = newShikenLabel.trim() || `Shiken ${shikenTypes.length + 1}`;
-    const kode = `shiken-${Date.now()}`;
-    setCreatingShiken(true);
-    setError("");
-    setNotice("");
-    try {
-      const rows = await rest<ExamType[]>(
-        "jenis_ujian",
-        "select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial",
-        {
-          method: "POST",
-          headers: { Prefer: "return=representation" },
-          body: JSON.stringify({
-            kategori: "shiken",
-            kode,
-            label,
-            urutan: shikenTypes.length + 1,
-            bab_awal: start,
-            bab_akhir: end,
-            max_remedial: 0,
-            status_spesifikasi: "ditetapkan_pengguna",
-            aktif: true,
-          }),
-        },
-      );
-      if (!rows?.[0]) throw new Error("Shiken tidak berhasil dibuat.");
-      setExamTypes((prev) => [...prev, rows[0]]);
-      setNewShikenLabel("");
-      setNewShikenStart(String(Math.min(50, end + 1)));
-      setNewShikenEnd(String(Math.min(50, end + 5)));
-      setNotice(`${label} (Bab ${start}–${end}) berhasil ditambahkan.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal menambahkan Shiken.");
-    } finally {
-      setCreatingShiken(false);
-    }
-  };
-
   const togglePeriod = async () => {
     if (!activePeriod || userRole !== "admin") return;
     const status = activePeriod.status === "berjalan" ? "selesai" : "berjalan";
@@ -474,12 +431,93 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
   const categoryInfo = categories.find((c) => c.id === category)!;
   const ujikomTypes = examTypes.filter((x) => x.kategori === "ujikom");
   const shikenTypes = examTypes
-    .filter((x) => x.kategori === "shiken")
+    .filter((x) => x.kategori === "shiken" && x.kelas_id === shikenClassId)
     .sort(
       (a, b) =>
         a.urutan - b.urutan ||
         a.label.localeCompare(b.label, "id", { numeric: true }),
     );
+  const shikenStudents = visibleStudents.filter(
+    (student) => student.kelas_id === shikenClassId,
+  );
+
+  const createShiken = async () => {
+    if (userRole !== "admin" || !shikenClassId) return;
+    const start = Number(newShikenStart);
+    const end = Number(newShikenEnd);
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 1 ||
+      end > 50 ||
+      end < start
+    ) {
+      setError(
+        "Rentang bab harus bilangan bulat 1–50 dan bab akhir tidak boleh lebih kecil dari bab awal.",
+      );
+      return;
+    }
+    const label = newShikenLabel.trim() || `Shiken ${shikenTypes.length + 1}`;
+    setCreatingShiken(true);
+    setError("");
+    setNotice("");
+    try {
+      const rows = await rest<ExamType[]>(
+        "jenis_ujian",
+        "select=id,kategori,kode,label,urutan,bab_awal,bab_akhir,max_remedial,kelas_id",
+        {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            kategori: "shiken",
+            kode: `shiken-${shikenClassId.slice(0, 8)}-${Date.now()}`,
+            label,
+            urutan: shikenTypes.length + 1,
+            bab_awal: start,
+            bab_akhir: end,
+            max_remedial: 0,
+            status_spesifikasi: "ditetapkan_pengguna",
+            aktif: true,
+            kelas_id: shikenClassId,
+          }),
+        },
+      );
+      if (!rows?.[0]) throw new Error("Shiken tidak berhasil dibuat.");
+      setExamTypes((prev) => [...prev, rows[0]]);
+      setNewShikenLabel("");
+      setNewShikenStart(String(Math.min(50, end + 1)));
+      setNewShikenEnd(String(Math.min(50, end + 5)));
+      setNotice(
+        `${label} untuk ${classRows.find((c) => c.id === shikenClassId)?.nama || "kelas"} berhasil ditambahkan.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menambahkan Shiken.");
+    } finally {
+      setCreatingShiken(false);
+    }
+  };
+
+  const deleteShiken = async (exam: ExamType) => {
+    if (userRole !== "admin") return;
+    const ok = window.confirm(
+      `Hapus ${exam.label} (Bab ${exam.bab_awal}–${exam.bab_akhir})? Ujian akan disembunyikan dari tabel aktif. Nilai yang sudah tersimpan tetap dipertahankan sebagai arsip.`,
+    );
+    if (!ok) return;
+    setError("");
+    setNotice("");
+    try {
+      await rest("jenis_ujian", `id=eq.${exam.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ aktif: false, status_spesifikasi: "legacy" }),
+      });
+      setExamTypes((prev) => prev.filter((x) => x.id !== exam.id));
+      setNotice(
+        `${exam.label} dihapus dari daftar aktif. Nilai historis tetap tersimpan.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menghapus Shiken.");
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -563,55 +601,71 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
             ? `Periode ${activePeriod.label} — ${activePeriod.status}.`
             : "Buat atau pilih periode untuk mulai."}
         </p>
-        {category === "shiken" && userRole === "admin" && (
+        {category === "shiken" && (
           <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 space-y-3">
-            <div className="text-sm font-bold text-slate-800">
-              Tambah Shiken
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-wrap items-end gap-3">
               <label className="text-xs font-semibold text-slate-600">
-                Nama ujian
-                <input
-                  className="mt-1 block rounded-lg border bg-white p-2"
-                  placeholder={`Shiken ${shikenTypes.length + 1}`}
-                  value={newShikenLabel}
-                  onChange={(e) => setNewShikenLabel(e.target.value)}
-                />
+                Kelas Shiken
+                <select
+                  className="mt-1 block min-w-48 rounded-lg border bg-white p-2"
+                  value={shikenClassId}
+                  onChange={(e) => setShikenClassId(e.target.value)}
+                >
+                  <option value="">Pilih kelas</option>
+                  {classRows.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nama}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Bab awal
-                <input
-                  className="mt-1 block w-24 rounded-lg border bg-white p-2"
-                  type="number"
-                  min="1"
-                  max="50"
-                  value={newShikenStart}
-                  onChange={(e) => setNewShikenStart(e.target.value)}
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Bab akhir
-                <input
-                  className="mt-1 block w-24 rounded-lg border bg-white p-2"
-                  type="number"
-                  min="1"
-                  max="50"
-                  value={newShikenEnd}
-                  onChange={(e) => setNewShikenEnd(e.target.value)}
-                />
-              </label>
-              <button
-                disabled={creatingShiken}
-                onClick={() => void createShiken()}
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" />
-                {creatingShiken ? "Menambahkan…" : "Tambah Shiken"}
-              </button>
+              {userRole === "admin" && (
+                <>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Nama ujian
+                    <input
+                      className="mt-1 block rounded-lg border bg-white p-2"
+                      placeholder={`Shiken ${shikenTypes.length + 1}`}
+                      value={newShikenLabel}
+                      onChange={(e) => setNewShikenLabel(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Bab awal
+                    <input
+                      className="mt-1 block w-24 rounded-lg border bg-white p-2"
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={newShikenStart}
+                      onChange={(e) => setNewShikenStart(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Bab akhir
+                    <input
+                      className="mt-1 block w-24 rounded-lg border bg-white p-2"
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={newShikenEnd}
+                      onChange={(e) => setNewShikenEnd(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    disabled={!shikenClassId || creatingShiken}
+                    onClick={() => void createShiken()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {creatingShiken ? "Menambahkan…" : "Tambah Shiken"}
+                  </button>
+                </>
+              )}
             </div>
             <p className="text-[11px] text-slate-500">
-              Rentang bab bebas sesuai ujian yang dilaksanakan, misalnya 1–5,
-              1–10, atau 1–6. Tidak harus berurutan atau berjarak lima bab.
+              Setiap kelas memiliki daftar Shiken sendiri. Rentang bab dapat
+              berbeda antar kelas, termasuk rentang rapel seperti 1–10 atau 1–6.
             </p>
           </div>
         )}
@@ -763,14 +817,17 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
             ) : category === "shiken" ? (
               <div className="rounded-2xl border bg-white overflow-hidden">
                 <div className="p-3 border-b bg-slate-50 text-xs text-slate-600">
-                  Setiap baris Shiken memiliki rentang bab sesuai ujian yang
-                  ditambahkan Admin. Satu nilai per ujian; rata-rata dihitung
-                  dari nilai yang sudah terisi.
+                  Nilai Shiken ditampilkan khusus untuk kelas yang dipilih.
+                  Setiap ujian menggunakan rentang bab yang ditetapkan Admin.
                 </div>
-                {shikenTypes.length === 0 ? (
+                {!shikenClassId ? (
                   <div className="p-8 text-center text-sm text-slate-500">
-                    Belum ada Shiken. Admin dapat menambahkan ujian beserta
-                    rentang babnya di atas.
+                    Pilih kelas untuk melihat Shiken.
+                  </div>
+                ) : shikenTypes.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    Belum ada Shiken untuk kelas ini. Admin dapat menambahkannya
+                    di atas.
                   </div>
                 ) : (
                   <div className="overflow-auto max-h-[70vh]">
@@ -783,12 +840,20 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
                           {shikenTypes.map((exam) => (
                             <th
                               key={exam.id}
-                              className="p-2 min-w-24 text-center"
+                              className="p-2 min-w-28 text-center"
                             >
-                              {exam.label}
+                              <div>{exam.label}</div>
                               <div className="font-normal text-slate-500">
                                 Bab {exam.bab_awal}–{exam.bab_akhir}
                               </div>
+                              {userRole === "admin" && (
+                                <button
+                                  onClick={() => void deleteShiken(exam)}
+                                  className="mt-1 rounded-md border border-rose-200 px-2 py-1 text-[10px] font-semibold text-rose-700 hover:bg-rose-50"
+                                >
+                                  Hapus ujian
+                                </button>
+                              )}
                             </th>
                           ))}
                           <th className="sticky right-0 bg-blue-50 p-2 min-w-24">
@@ -797,7 +862,7 @@ export const AssessmentTab: React.FC<{ userRole: UserRole }> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleStudents.map((student) => {
+                        {shikenStudents.map((student) => {
                           const values = shikenTypes.map(
                             (exam) =>
                               examMap.get(`${student.id}|${exam.id}|0`)
